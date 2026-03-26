@@ -1,0 +1,2054 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bogotá · Censo Inmobiliario 2025</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Playfair+Display:ital,wght@1,400;1,700&family=Fira+Code:wght@300;400;500&family=Barlow:wght@300;400&display=swap"
+        rel="stylesheet">
+    <link href="https://unpkg.com/maplibre-gl@2.4.0/dist/maplibre-gl.css" rel="stylesheet" />
+    <script src="https://unpkg.com/maplibre-gl@2.4.0/dist/maplibre-gl.js"></script>
+    <script src="https://unpkg.com/deck.gl@8.9.36/dist.min.js"></script>
+    <script src="https://unpkg.com/scrollama@3.2.0/build/scrollama.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+    <style>
+        /* ════════════════════════════════════════
+   VARIABLES & RESET
+════════════════════════════════════════ */
+        :root {
+            --rojo: #C8102E;
+            --rojo2: #E03020;
+            --amarillo: #FFC72C;
+            --negro: #060606;
+            --gris1: #0C0C0C;
+            --gris2: #141414;
+            --texto: #EDE8DF;
+            --muted: #6B6355;
+            --borde: rgba(255, 199, 44, .12);
+            --panel-bg: rgba(5, 5, 5, .92);
+        }
+
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            background: var(--negro);
+            color: var(--texto);
+            font-family: 'Barlow', sans-serif;
+            overflow-x: hidden;
+            cursor: crosshair;
+        }
+
+        ::-webkit-scrollbar {
+            width: 3px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #000;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--rojo);
+        }
+
+        /* ════════════════════════════════════════
+   PANTALLA DE CARGA
+════════════════════════════════════════ */
+        #loading {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: var(--negro);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+            transition: opacity .6s ease;
+        }
+
+        #loading.hide {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .load-flag {
+            display: flex;
+            width: 80px;
+            height: 6px;
+            overflow: hidden;
+        }
+
+        .load-flag div {
+            flex: 1;
+        }
+
+        .load-city {
+            font-family: 'Syne', sans-serif;
+            font-size: clamp(36px, 6vw, 72px);
+            font-weight: 800;
+            letter-spacing: .08em;
+            color: var(--texto);
+        }
+
+        .load-sub {
+            font-family: 'Fira Code', monospace;
+            font-size: 11px;
+            letter-spacing: .3em;
+            color: var(--muted);
+            text-transform: uppercase;
+        }
+
+        .load-progress {
+            width: 200px;
+            height: 2px;
+            background: rgba(255, 255, 255, .08);
+            overflow: hidden;
+        }
+
+        .load-bar {
+            height: 100%;
+            background: linear-gradient(90deg, var(--rojo), var(--amarillo));
+            width: 0;
+            animation: loadAnim 2.2s cubic-bezier(.4, 0, .2, 1) forwards;
+        }
+
+        @keyframes loadAnim {
+            0% {
+                width: 0
+            }
+
+            60% {
+                width: 75%
+            }
+
+            100% {
+                width: 100%
+            }
+        }
+
+        /* ════════════════════════════════════════
+   MAPA — viewport completo, fijo al fondo
+════════════════════════════════════════ */
+        #map {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+        }
+
+        /* viñeta sutil sobre el mapa */
+        #map-vignette {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            pointer-events: none;
+            background:
+                radial-gradient(ellipse 100% 100% at 50% 50%,
+                    transparent 40%,
+                    rgba(0, 0, 0, .55) 100%),
+                linear-gradient(to right, rgba(0, 0, 0, .45) 0%, transparent 42%);
+        }
+
+        /* ════════════════════════════════════════
+   PUNTOS DE NAVEGACIÓN
+════════════════════════════════════════ */
+        #nav-dots {
+            position: fixed;
+            right: 28px;
+            top: 50%;
+            transform: translateY(-50%);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .ndot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, .2);
+            cursor: pointer;
+            transition: all .3s;
+            display: block;
+        }
+
+        .ndot.active {
+            background: var(--amarillo);
+            transform: scale(1.5);
+        }
+
+        .ndot:hover {
+            background: var(--rojo);
+        }
+
+        /* ════════════════════════════════════════
+   HUD SUPERIOR DERECHO
+════════════════════════════════════════ */
+        #hud {
+            position: fixed;
+            top: 32px;
+            right: 52px;
+            z-index: 100;
+            text-align: right;
+            pointer-events: none;
+        }
+
+        .hud-ch {
+            font-family: 'Fira Code', monospace;
+            font-size: 10px;
+            letter-spacing: .3em;
+            color: var(--amarillo);
+            text-transform: uppercase;
+        }
+
+        .hud-title {
+            font-family: 'Syne', sans-serif;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: .15em;
+            color: rgba(255, 255, 255, .5);
+            text-transform: uppercase;
+            margin-top: 2px;
+        }
+
+        /* logo superior izquierdo */
+        #logo {
+            position: fixed;
+            top: 28px;
+            left: 32px;
+            z-index: 100;
+            pointer-events: none;
+        }
+
+        .logo-city {
+            font-family: 'Syne', sans-serif;
+            font-weight: 800;
+            font-size: 13px;
+            letter-spacing: .2em;
+            color: var(--texto);
+            text-transform: uppercase;
+        }
+
+        .logo-sub {
+            font-family: 'Fira Code', monospace;
+            font-size: 9px;
+            letter-spacing: .25em;
+            color: var(--muted);
+            text-transform: uppercase;
+            margin-top: 1px;
+        }
+
+        /* ════════════════════════════════════════
+   NARRATIVA SCROLLABLE
+════════════════════════════════════════ */
+        #scrolly {
+            position: relative;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        /* ── PASO ── */
+        .step {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            padding: 0 5vw;
+            pointer-events: none;
+            position: relative;
+        }
+
+        /* ════════════════════════════════════════
+   PASO INTRO (step 0) — título pantalla completa
+════════════════════════════════════════ */
+        .step-intro {
+            justify-content: center;
+            flex-direction: column;
+            background: linear-gradient(to bottom, rgba(0, 0, 0, .7) 0%, rgba(0, 0, 0, .1) 60%, rgba(0, 0, 0, 0) 100%);
+            pointer-events: all;
+        }
+
+        .intro-inner {
+            max-width: 700px;
+            margin-left: 8vw;
+        }
+
+        .intro-eyebrow {
+            font-family: 'Fira Code', monospace;
+            font-size: 11px;
+            letter-spacing: .35em;
+            color: var(--amarillo);
+            text-transform: uppercase;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 28px;
+            opacity: 0;
+            animation: fadeUp .8s .4s ease forwards;
+        }
+
+        .intro-eyebrow::before {
+            content: '';
+            display: inline-block;
+            width: 24px;
+            height: 1px;
+            background: var(--amarillo);
+        }
+
+        .intro-title {
+            font-family: 'Syne', sans-serif;
+            font-weight: 800;
+            font-size: clamp(56px, 10vw, 130px);
+            line-height: .92;
+            letter-spacing: .02em;
+            color: var(--texto);
+            text-transform: uppercase;
+            overflow: hidden;
+        }
+
+        .title-line {
+            display: block;
+            transform: translateY(110%);
+            opacity: 0;
+        }
+
+        .title-line.red {
+            color: var(--rojo);
+        }
+
+        .title-line.italic {
+            font-style: italic;
+            font-family: 'Playfair Display', serif;
+            font-weight: 400;
+            font-size: .65em;
+            color: var(--amarillo);
+            margin-left: .08em;
+            line-height: 1.1;
+        }
+
+        .intro-year {
+            font-family: 'Fira Code', monospace;
+            font-size: 13px;
+            letter-spacing: .4em;
+            color: rgba(255, 255, 255, .35);
+            margin-top: 28px;
+            opacity: 0;
+            animation: fadeUp .8s 1.2s ease forwards;
+        }
+
+        .intro-cta {
+            margin-top: 48px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            opacity: 0;
+            animation: fadeUp .8s 1.5s ease forwards;
+        }
+
+        .intro-cta span {
+            font-family: 'Fira Code', monospace;
+            font-size: 10px;
+            letter-spacing: .3em;
+            color: var(--muted);
+            text-transform: uppercase;
+        }
+
+        .scroll-arrow {
+            width: 28px;
+            height: 28px;
+            border: 1px solid rgba(255, 255, 255, .15);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: arrowBounce 2s ease infinite;
+        }
+
+        @keyframes arrowBounce {
+
+            0%,
+            100% {
+                transform: translateY(0);
+            }
+
+            50% {
+                transform: translateY(6px);
+            }
+        }
+
+        .intro-flag-strip {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--rojo) 50%, var(--amarillo) 50%);
+        }
+
+        /* ════════════════════════════════════════
+   PANELES DE HISTORIA (steps 1–5)
+════════════════════════════════════════ */
+        .panel {
+            pointer-events: all;
+            max-width: 400px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(18px) saturate(1.3);
+            -webkit-backdrop-filter: blur(18px);
+            border-left: 3px solid var(--rojo);
+            padding: 40px 36px;
+            position: relative;
+            opacity: 0;
+            transform: translateX(-24px);
+            transition: opacity .7s ease, transform .7s cubic-bezier(.2, 0, 0, 1);
+        }
+
+        .panel.visible {
+            opacity: 1;
+            transform: translateX(0);
+        }
+
+        .panel::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: -1px;
+            width: 1px;
+            height: 40px;
+            background: var(--amarillo);
+        }
+
+        .panel-chapter {
+            font-family: 'Fira Code', monospace;
+            font-size: 10px;
+            letter-spacing: .3em;
+            color: var(--amarillo);
+            text-transform: uppercase;
+            margin-bottom: 20px;
+        }
+
+        .panel-title {
+            font-family: 'Syne', sans-serif;
+            font-weight: 800;
+            font-size: clamp(28px, 3.5vw, 48px);
+            line-height: .95;
+            letter-spacing: .02em;
+            text-transform: uppercase;
+            color: var(--texto);
+            margin-bottom: 16px;
+        }
+
+        .panel-title em {
+            font-family: 'Playfair Display', serif;
+            font-weight: 400;
+            font-style: italic;
+            color: var(--amarillo);
+            text-transform: none;
+            display: block;
+            font-size: .9em;
+            line-height: 1.2;
+        }
+
+        .panel-big-num {
+            font-family: 'Syne', sans-serif;
+            font-weight: 800;
+            font-size: clamp(36px, 4.5vw, 60px);
+            color: var(--rojo);
+            line-height: 1;
+            letter-spacing: -.01em;
+        }
+
+        .panel-big-label {
+            font-family: 'Fira Code', monospace;
+            font-size: 10px;
+            letter-spacing: .2em;
+            color: var(--muted);
+            text-transform: uppercase;
+            margin-bottom: 18px;
+            margin-top: 2px;
+        }
+
+        .panel-body {
+            font-size: 14px;
+            font-weight: 300;
+            line-height: 1.7;
+            color: rgba(255, 255, 255, .55);
+            margin-bottom: 24px;
+        }
+
+        .panel-body strong {
+            color: var(--amarillo);
+            font-weight: 400;
+        }
+
+        /* fila de mini estadísticas */
+        .mini-stats {
+            display: flex;
+            gap: 0;
+            border-top: 1px solid rgba(255, 255, 255, .06);
+            padding-top: 20px;
+            margin-top: 4px;
+        }
+
+        .mstat {
+            flex: 1;
+            padding: 0 12px;
+            border-right: 1px solid rgba(255, 255, 255, .06);
+        }
+
+        .mstat:first-child {
+            padding-left: 0;
+        }
+
+        .mstat:last-child {
+            border-right: none;
+        }
+
+        .mstat-num {
+            font-family: 'Syne', sans-serif;
+            font-weight: 800;
+            font-size: 20px;
+            color: var(--amarillo);
+            line-height: 1;
+        }
+
+        .mstat-label {
+            font-size: 9px;
+            letter-spacing: .15em;
+            color: var(--muted);
+            text-transform: uppercase;
+            margin-top: 3px;
+        }
+
+        /* leyenda mini de estratos */
+        .strato-legend {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-top: 4px;
+        }
+
+        .sl-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-family: 'Fira Code', monospace;
+            font-size: 10px;
+            color: var(--muted);
+        }
+
+        .sl-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        .sl-pct {
+            margin-left: auto;
+            color: var(--texto);
+            font-size: 10px;
+        }
+
+        /* barras mini de avalúos */
+        .avaluo-mini {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            margin-top: 4px;
+        }
+
+        .av-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .av-name {
+            font-family: 'Fira Code', monospace;
+            font-size: 9px;
+            color: var(--muted);
+            width: 90px;
+            text-transform: uppercase;
+            letter-spacing: .05em;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .av-bar-w {
+            flex: 1;
+            height: 3px;
+            background: rgba(255, 255, 255, .06);
+        }
+
+        .av-bar-f {
+            height: 100%;
+            background: var(--rojo);
+            transition: width .8s ease;
+        }
+
+        .av-val {
+            font-family: 'Fira Code', monospace;
+            font-size: 9px;
+            color: var(--amarillo);
+            min-width: 38px;
+            text-align: right;
+        }
+
+        /* pastillas de uso */
+        .uso-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 4px;
+        }
+
+        .uso-pill {
+            padding: 4px 10px;
+            font-family: 'Fira Code', monospace;
+            font-size: 9px;
+            letter-spacing: .12em;
+            text-transform: uppercase;
+            border: 1px solid;
+        }
+
+        /* ranking de cobertura */
+        .cov-list {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            margin-top: 4px;
+        }
+
+        .cov-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .cov-name {
+            font-family: 'Fira Code', monospace;
+            font-size: 9px;
+            color: var(--muted);
+            width: 80px;
+            letter-spacing: .05em;
+            text-transform: uppercase;
+        }
+
+        .cov-bar-w {
+            flex: 1;
+            height: 3px;
+            background: rgba(255, 255, 255, .06);
+        }
+
+        .cov-bar-f {
+            height: 100%;
+            transition: width .8s ease;
+        }
+
+        .cov-pct {
+            font-family: 'Fira Code', monospace;
+            font-size: 9px;
+            min-width: 36px;
+            text-align: right;
+        }
+
+        /* ════════════════════════════════════════
+   SECCIÓN DE GRÁFICAS (fondo sólido cubre el mapa)
+════════════════════════════════════════ */
+        #charts-section {
+            position: relative;
+            z-index: 20;
+            pointer-events: all;
+            background: var(--gris1, #0C0C0C);
+            padding: 100px 6vw 80px;
+        }
+
+        #charts-section::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 120px;
+            background: linear-gradient(to bottom, transparent, var(--gris1, #0C0C0C));
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .ch-eyebrow {
+            font-family: 'Fira Code', monospace;
+            font-size: 11px;
+            letter-spacing: .3em;
+            color: var(--rojo);
+            text-transform: uppercase;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 16px;
+            position: relative;
+            z-index: 2;
+        }
+
+        .ch-eyebrow::before {
+            content: '';
+            width: 20px;
+            height: 1px;
+            background: var(--rojo);
+        }
+
+        .ch-h2 {
+            font-family: 'Syne', sans-serif;
+            font-weight: 800;
+            font-size: clamp(40px, 6vw, 86px);
+            line-height: .9;
+            letter-spacing: .02em;
+            text-transform: uppercase;
+            margin-bottom: 60px;
+            position: relative;
+            z-index: 2;
+        }
+
+        .ch-h2 em {
+            font-family: 'Playfair Display', serif;
+            font-weight: 400;
+            font-style: italic;
+            color: var(--amarillo);
+            text-transform: none;
+        }
+
+        .charts-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .chart-card {
+            background: rgba(255, 255, 255, .02);
+            border: 1px solid var(--borde);
+            padding: 28px 24px 24px;
+            position: relative;
+            overflow: hidden;
+            opacity: 0;
+            transform: translateY(40px);
+            transition: opacity .7s ease, transform .7s cubic-bezier(.2, 0, 0, 1);
+        }
+
+        .chart-card.revealed {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* encabezados de sección también ocultos inicialmente */
+        .ch-eyebrow,
+        .ch-h2 {
+            opacity: 0;
+            transform: translateY(30px);
+            transition: opacity .6s ease, transform .6s cubic-bezier(.2, 0, 0, 1);
+        }
+
+        .ch-eyebrow.revealed,
+        .ch-h2.revealed {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .chart-card::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 28px;
+            height: 28px;
+            border-top: 2px solid var(--amarillo);
+            border-right: 2px solid var(--amarillo);
+        }
+
+        .chart-card.span-2 {
+            grid-column: 1 / -1;
+        }
+
+        .chart-label {
+            font-family: 'Fira Code', monospace;
+            font-size: 9px;
+            letter-spacing: .25em;
+            color: var(--muted);
+            text-transform: uppercase;
+            margin-bottom: 20px;
+        }
+
+        .chart-wrap {
+            position: relative;
+            height: 260px;
+        }
+
+        .chart-wrap-lg {
+            position: relative;
+            height: 220px;
+        }
+
+        /* Fila de estadísticas grandes */
+        .bigstats {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 1px;
+            background: var(--borde);
+            border: 1px solid var(--borde);
+            margin-top: 20px;
+        }
+
+        .bstat {
+            background: var(--gris1, #0C0C0C);
+            padding: 32px 24px;
+            position: relative;
+            opacity: 0;
+            transform: translateY(30px);
+            transition: opacity .6s ease, transform .6s cubic-bezier(.2, 0, 0, 1);
+        }
+
+        .bstat.revealed {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .bstat::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--rojo);
+            transform: scaleX(0);
+            transform-origin: left;
+            transition: transform .8s .2s ease;
+        }
+
+        .bstat.visible::before {
+            transform: scaleX(1);
+        }
+
+        .bstat-num {
+            font-family: 'Syne', sans-serif;
+            font-weight: 800;
+            font-size: clamp(24px, 2.5vw, 36px);
+            color: var(--amarillo);
+            line-height: 1;
+            margin-bottom: 6px;
+        }
+
+        .bstat-label {
+            font-family: 'Fira Code', monospace;
+            font-size: 9px;
+            letter-spacing: .2em;
+            color: var(--muted);
+            text-transform: uppercase;
+        }
+
+        .bstat-delta {
+            font-family: 'Fira Code', monospace;
+            font-size: 9px;
+            color: rgba(255, 255, 255, .25);
+            margin-top: 4px;
+        }
+
+        /* ════════════════════════════════════════
+   SECCIÓN TABLA DE DATOS
+════════════════════════════════════════ */
+        #table-section {
+            position: relative;
+            z-index: 20;
+            background: var(--negro);
+            padding: 0 6vw 100px;
+            pointer-events: all;
+        }
+
+        .table-header {
+            padding: 60px 0 32px;
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--borde);
+            margin-bottom: 24px;
+        }
+
+        .th-left h3 {
+            font-family: 'Syne', sans-serif;
+            font-weight: 800;
+            font-size: clamp(28px, 3.5vw, 48px);
+            text-transform: uppercase;
+            letter-spacing: .02em;
+        }
+
+        .th-left h3 em {
+            font-family: 'Playfair Display', serif;
+            font-weight: 400;
+            font-style: italic;
+            color: var(--amarillo);
+            text-transform: none;
+        }
+
+        .th-right {
+            font-family: 'Fira Code', monospace;
+            font-size: 10px;
+            letter-spacing: .2em;
+            color: var(--muted);
+            text-transform: uppercase;
+        }
+
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .data-table thead tr {
+            background: var(--rojo);
+        }
+
+        .data-table thead th {
+            padding: 12px 14px;
+            text-align: left;
+            font-family: 'Fira Code', monospace;
+            font-size: 9px;
+            font-weight: 400;
+            letter-spacing: .2em;
+            text-transform: uppercase;
+            color: #fff;
+            white-space: nowrap;
+        }
+
+        .data-table tbody tr {
+            border-bottom: 1px solid rgba(255, 255, 255, .04);
+            cursor: pointer;
+            transition: background .18s;
+        }
+
+        .data-table tbody tr:hover {
+            background: rgba(255, 199, 44, .04);
+        }
+
+        .data-table tbody tr:nth-child(even) {
+            background: rgba(255, 255, 255, .015);
+        }
+
+        .data-table tbody tr:nth-child(even):hover {
+            background: rgba(255, 199, 44, .05);
+        }
+
+        .data-table td {
+            padding: 10px 14px;
+            font-family: 'Fira Code', monospace;
+            font-size: 11px;
+            color: var(--muted);
+        }
+
+        .data-table td:first-child {
+            color: var(--texto);
+            font-size: 12px;
+        }
+
+        .tag {
+            display: inline-block;
+            padding: 2px 7px;
+            font-size: 8px;
+            letter-spacing: .15em;
+            text-transform: uppercase;
+        }
+
+        .tag-hi {
+            border: 1px solid rgba(200, 16, 46, .4);
+            color: #e07070;
+            background: rgba(200, 16, 46, .1);
+        }
+
+        .tag-med {
+            border: 1px solid rgba(255, 199, 44, .3);
+            color: var(--amarillo);
+            background: rgba(255, 199, 44, .08);
+        }
+
+        .tag-lo {
+            border: 1px solid rgba(80, 200, 80, .3);
+            color: #80c880;
+            background: rgba(80, 200, 80, .08);
+        }
+
+        /* ════════════════════════════════════════
+   PIE DE PÁGINA
+════════════════════════════════════════ */
+        footer {
+            position: relative;
+            z-index: 20;
+            background: #000;
+            padding: 40px 6vw;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-top: 1px solid var(--borde);
+            pointer-events: all;
+        }
+
+        .footer-brand {
+            font-family: 'Syne', sans-serif;
+            font-weight: 800;
+            font-size: 15px;
+            letter-spacing: .1em;
+            text-transform: uppercase;
+            margin-bottom: 6px;
+        }
+
+        .footer-sub {
+            font-family: 'Fira Code', monospace;
+            font-size: 9px;
+            letter-spacing: .2em;
+            color: var(--muted);
+            text-transform: uppercase;
+        }
+
+        .footer-flag-icon {
+            display: flex;
+            width: 40px;
+            height: 26px;
+            border: 1px solid rgba(255, 255, 255, .1);
+        }
+
+        .footer-flag-icon div {
+            flex: 1;
+        }
+
+        /* ════════════════════════════════════════
+   ANIMACIONES
+════════════════════════════════════════ */
+        @keyframes fadeUp {
+            from {
+                opacity: 0;
+                transform: translateY(16px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .title-line {
+            animation: revealLine .9s cubic-bezier(.2, 0, 0, 1) both;
+        }
+
+        .title-line:nth-child(1) {
+            animation-delay: .5s;
+        }
+
+        .title-line:nth-child(2) {
+            animation-delay: .7s;
+        }
+
+        .title-line:nth-child(3) {
+            animation-delay: .9s;
+        }
+
+        .title-line:nth-child(4) {
+            animation-delay: 1.1s;
+        }
+
+        @keyframes revealLine {
+            from {
+                transform: translateY(110%);
+                opacity: 0;
+            }
+
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        /* ════════════════════════════════════════
+   AJUSTES MAPLIBRE
+════════════════════════════════════════ */
+        .maplibregl-ctrl-bottom-left,
+        .maplibregl-ctrl-bottom-right {
+            display: none;
+        }
+
+        /* ════════════════════════════════════════
+   RESPONSIVE
+════════════════════════════════════════ */
+        @media (max-width: 900px) {
+            .charts-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .chart-card.span-2 {
+                grid-column: auto;
+            }
+
+            .bigstats {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media (max-width: 600px) {
+            .panel {
+                max-width: 90vw;
+                padding: 28px 22px;
+            }
+
+            #nav-dots {
+                display: none;
+            }
+
+            .bigstats {
+                grid-template-columns: 1fr 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- ════ PANTALLA DE CARGA ════ -->
+    <div id="loading">
+        <div class="load-flag">
+            <div style="background:var(--rojo)"></div>
+            <div style="background:var(--amarillo)"></div>
+        </div>
+        <div class="load-city">BOGOTÁ D.C.</div>
+        <div class="load-sub">Inicializando datos censales · 2025</div>
+        <div class="load-progress">
+            <div class="load-bar"></div>
+        </div>
+    </div>
+
+    <!-- ════ CONTENEDOR DEL MAPA ════ -->
+    <div id="map"></div>
+    <div id="map-vignette"></div>
+
+    <!-- ════ UI FIJA ════ -->
+    <div id="logo">
+        <div class="logo-city">BOGOTÁ D.C.</div>
+        <div class="logo-sub">Catastro Distrital</div>
+    </div>
+
+    <div id="hud">
+        <div class="hud-ch" id="hud-ch">INICIO</div>
+        <div class="hud-title" id="hud-title">Censo Inmobiliario 2025</div>
+    </div>
+
+    <nav id="nav-dots" aria-label="Secciones">
+        <span class="ndot active" data-step="0" title="Inicio"></span>
+        <span class="ndot" data-step="1" title="El Parque"></span>
+        <span class="ndot" data-step="2" title="Estratificación"></span>
+        <span class="ndot" data-step="3" title="Avalúos"></span>
+        <span class="ndot" data-step="4" title="Uso del Suelo"></span>
+        <span class="ndot" data-step="5" title="Cobertura"></span>
+    </nav>
+
+    <!-- ════ NARRATIVA SCROLLABLE ════ -->
+    <div id="scrolly">
+
+        <!-- ─── PASO 0: INTRO ─── -->
+        <section class="step step-intro" data-step="0">
+            <div class="intro-inner">
+                <div class="intro-eyebrow">Secretaría Distrital de Planeación</div>
+                <h1 class="intro-title">
+                    <span class="title-line">BOGOTÁ</span>
+                    <span class="title-line italic">censo</span>
+                    <span class="title-line">INMO&shy;</span>
+                    <span class="title-line red">BILIARIO</span>
+                </h1>
+                <div class="intro-year">2 0 2 5 · Bogotá D.C. · Colombia</div>
+                <div class="intro-cta">
+                    <div class="scroll-arrow">↓</div>
+                    <span>Desplázate para explorar</span>
+                </div>
+            </div>
+            <div class="intro-flag-strip"></div>
+        </section>
+
+        <!-- ─── PASO 1: EL PARQUE ─── -->
+        <section class="step" data-step="1">
+            <div class="panel" id="panel-1">
+                <div class="panel-chapter">01 · El Parque Inmobiliario</div>
+                <div class="panel-big-num">2.318.540</div>
+                <div class="panel-big-label">predios registrados</div>
+                <h2 class="panel-title">EL<br><em>territorio urbano</em></h2>
+                <p class="panel-body">Bogotá D.C. concentra más de 2.3 millones de predios distribuidos en <strong>20
+                        localidades</strong> y 112 UPZ. Los picos en el mapa representan la densidad predial: Kennedy,
+                    Bosa y Suba lideran el volumen.</p>
+                <div class="mini-stats">
+                    <div class="mstat">
+                        <div class="mstat-num">20</div>
+                        <div class="mstat-label">Localidades</div>
+                    </div>
+                    <div class="mstat">
+                        <div class="mstat-num">112</div>
+                        <div class="mstat-label">UPZ</div>
+                    </div>
+                    <div class="mstat">
+                        <div class="mstat-num">97%</div>
+                        <div class="mstat-label">Cobertura</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── PASO 2: ESTRATIFICACIÓN ─── -->
+        <section class="step" data-step="2">
+            <div class="panel" id="panel-2">
+                <div class="panel-chapter">02 · Estratificación Socioeconómica</div>
+                <h2 class="panel-title">UNA CIUDAD<br><em>de seis colores</em></h2>
+                <p class="panel-body">Cada punto es un predio coloreado por estrato socioeconómico. Del <strong>rojo
+                        (estrato 1)</strong> en la periferia al <strong>dorado (estrato 6)</strong> en el norte, la
+                    ciudad dibuja su mapa de desigualdad.</p>
+                <div class="strato-legend" id="strato-legend"></div>
+            </div>
+        </section>
+
+        <!-- ─── PASO 3: AVALÚOS ─── -->
+        <section class="step" data-step="3">
+            <div class="panel" id="panel-3">
+                <div class="panel-chapter">03 · Avalúos Catastrales</div>
+                <h2 class="panel-title">EL SUELO<br><em>que más vale</em></h2>
+                <p class="panel-body">Las torres del mapa representan el avalúo promedio por m². <strong>Chapinero
+                        lidera con $18.6M</strong>, casi 13 veces el valor de Sumapaz. El norte concentra la mayor
+                    valorización de la ciudad.</p>
+                <div class="avaluo-mini" id="avaluo-mini"></div>
+            </div>
+        </section>
+
+        <!-- ─── PASO 4: USO DEL SUELO ─── -->
+        <section class="step" data-step="4">
+            <div class="panel" id="panel-4">
+                <div class="panel-chapter">04 · Usos del Suelo</div>
+                <h2 class="panel-title">CÓMO<br><em>habitamos</em></h2>
+                <p class="panel-body">El <strong>83.1% del parque predial</strong> es residencial. El uso comercial
+                    concentrado en el centro y los corredores viales. La vocación industrial se localiza en Puente
+                    Aranda y Fontibón.</p>
+                <div class="uso-pills" id="uso-pills"></div>
+            </div>
+        </section>
+
+        <!-- ─── PASO 5: COBERTURA ─── -->
+        <section class="step" data-step="5">
+            <div class="panel" id="panel-5">
+                <div class="panel-chapter">05 · Cobertura Catastral</div>
+                <h2 class="panel-title">ALCANCE<br><em>catastral</em></h2>
+                <p class="panel-body">El catastro multipropósito alcanza <strong>97% de cobertura</strong> en zonas
+                    urbanas. Sumapaz y Ciudad Bolívar presentan los mayores retos de actualización. Los círculos más
+                    grandes marcan mayor brecha.</p>
+                <div class="cov-list" id="cov-list"></div>
+            </div>
+        </section>
+
+        <!-- ─── SECCIÓN DE GRÁFICAS ─── -->
+        <section id="charts-section">
+            <div class="ch-eyebrow">Análisis Estadístico · 2025</div>
+            <h2 class="ch-h2">DATOS DEL<br><em>mercado</em></h2>
+
+            <div class="charts-grid">
+                <!-- Predios por localidad (ancho completo) -->
+                <div class="chart-card span-2">
+                    <div class="chart-label">Predios por Localidad · Total registrado 2025</div>
+                    <div class="chart-wrap"><canvas id="c-predios"></canvas></div>
+                </div>
+                <!-- Tendencia (ancho completo) -->
+                <div class="chart-card span-2">
+                    <div class="chart-label">Índice de Variación de Precios · 2012–2026 · Ventas vs Arriendos (%)</div>
+                    <div class="chart-wrap-lg"><canvas id="c-tendencia"></canvas></div>
+                </div>
+                <!-- Estratos -->
+                <div class="chart-card">
+                    <div class="chart-label">Distribución por Estratos</div>
+                    <div class="chart-wrap"><canvas id="c-estratos"></canvas></div>
+                </div>
+                <!-- Avalúo top 10 -->
+                <div class="chart-card">
+                    <div class="chart-label">Avalúo Promedio · Todas las Localidades · $M por m²</div>
+                    <div class="chart-wrap" style="height:420px"><canvas id="c-avaluo"></canvas></div>
+                </div>
+            </div>
+
+            <div class="bigstats" id="bigstats">
+                <div class="bstat" id="bstat-0">
+                    <div class="bstat-num">$612 B</div>
+                    <div class="bstat-label">Valor catastral total</div>
+                    <div class="bstat-delta">▲ 11.2% vs 2024</div>
+                </div>
+                <div class="bstat" id="bstat-1">
+                    <div class="bstat-num">465 M m²</div>
+                    <div class="bstat-label">Área construida total</div>
+                    <div class="bstat-delta">▲ 2.1% vs 2024</div>
+                </div>
+                <div class="bstat" id="bstat-2">
+                    <div class="bstat-num">24.800</div>
+                    <div class="bstat-label">Construcciones nuevas</div>
+                    <div class="bstat-delta">▲ 8.3% vs 2024</div>
+                </div>
+                <div class="bstat" id="bstat-3">
+                    <div class="bstat-num">142.600</div>
+                    <div class="bstat-label">Mutaciones anuales</div>
+                    <div class="bstat-delta">▲ 4.7% vs 2024</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── SECCIÓN TABLA ─── -->
+        <section id="table-section">
+            <div class="table-header">
+                <div class="th-left">
+                    <div
+                        style="font-family:'Fira Code',monospace;font-size:10px;letter-spacing:.3em;color:var(--rojo);text-transform:uppercase;margin-bottom:8px;">
+                        06 · Datos Detallados</div>
+                    <h3>RESUMEN POR <em>localidad</em></h3>
+                </div>
+                <div class="th-right">20 localidades · 2025</div>
+            </div>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Localidad</th>
+                        <th>Predios</th>
+                        <th>Residencial</th>
+                        <th>Comercial</th>
+                        <th>Avalúo m²</th>
+                        <th>Estrato</th>
+                        <th>Cobertura</th>
+                        <th>Dinámica</th>
+                    </tr>
+                </thead>
+                <tbody id="table-body"></tbody>
+            </table>
+        </section>
+
+        <!-- ─── PIE DE PÁGINA ─── -->
+        <footer>
+            <div>
+                <div class="footer-brand">Bogotá D.C. · Censo Inmobiliario 2025</div>
+                <div class="footer-sub">Secretaría Distrital de Planeación · UAECD · Catastro Multipropósito</div>
+            </div>
+            <div class="footer-flag-icon">
+                <div style="background:var(--rojo)"></div>
+                <div style="background:var(--amarillo)"></div>
+            </div>
+        </footer>
+
+    </div><!-- /scrolly -->
+
+    <!-- ════════════════════════════════════════
+     JAVASCRIPT
+════════════════════════════════════════ -->
+    <script>
+        'use strict';
+
+        /* ════════════════════════
+           DATOS POR LOCALIDAD
+        ════════════════════════ */
+        const LOC = [
+            { id: 1, n: "Usaquén", p: 148200, lat: 4.7000, lng: -74.0300, av: 12.4, e: 4, cob: 98.2, res: 75, com: 18, ind: 4 },
+            { id: 2, n: "Chapinero", p: 68400, lat: 4.6450, lng: -74.0620, av: 18.6, e: 4, cob: 99.1, res: 60, com: 28, ind: 5 },
+            { id: 3, n: "Santa Fe", p: 41800, lat: 4.6150, lng: -74.0780, av: 7.8, e: 2, cob: 96.4, res: 65, com: 22, ind: 6 },
+            { id: 4, n: "San Cristóbal", p: 89600, lat: 4.5800, lng: -74.0810, av: 4.2, e: 2, cob: 94.8, res: 88, com: 7, ind: 2 },
+            { id: 5, n: "Usme", p: 96400, lat: 4.5000, lng: -74.0900, av: 3.1, e: 1, cob: 91.2, res: 85, com: 6, ind: 4 },
+            { id: 6, n: "Tunjuelito", p: 54200, lat: 4.5700, lng: -74.1200, av: 4.6, e: 2, cob: 97.3, res: 84, com: 10, ind: 4 },
+            { id: 7, n: "Bosa", p: 218000, lat: 4.6000, lng: -74.1900, av: 3.8, e: 2, cob: 95.6, res: 90, com: 6, ind: 2 },
+            { id: 8, n: "Kennedy", p: 287000, lat: 4.6300, lng: -74.1600, av: 5.2, e: 3, cob: 97.8, res: 82, com: 12, ind: 3 },
+            { id: 9, n: "Fontibón", p: 124800, lat: 4.6800, lng: -74.1500, av: 7.4, e: 3, cob: 98.5, res: 72, com: 15, ind: 10 },
+            { id: 10, n: "Engativá", p: 195000, lat: 4.7200, lng: -74.1300, av: 5.8, e: 3, cob: 98.1, res: 83, com: 11, ind: 3 },
+            { id: 11, n: "Suba", p: 284600, lat: 4.7400, lng: -74.0900, av: 7.6, e: 3, cob: 97.2, res: 80, com: 13, ind: 3 },
+            { id: 12, n: "Barrios Unidos", p: 52400, lat: 4.6700, lng: -74.0900, av: 8.2, e: 3, cob: 99.0, res: 70, com: 22, ind: 5 },
+            { id: 13, n: "Teusaquillo", p: 47600, lat: 4.6550, lng: -74.1000, av: 10.6, e: 4, cob: 99.3, res: 72, com: 20, ind: 3 },
+            { id: 14, n: "Los Mártires", p: 27800, lat: 4.6150, lng: -74.1000, av: 6.4, e: 3, cob: 98.8, res: 55, com: 32, ind: 8 },
+            { id: 15, n: "Antonio Nariño", p: 32400, lat: 4.5900, lng: -74.1000, av: 5.9, e: 3, cob: 99.1, res: 76, com: 17, ind: 4 },
+            { id: 16, n: "Puente Aranda", p: 58600, lat: 4.6100, lng: -74.1200, av: 6.8, e: 3, cob: 98.4, res: 55, com: 15, ind: 26 },
+            { id: 17, n: "La Candelaria", p: 8200, lat: 4.5960, lng: -74.0750, av: 9.2, e: 2, cob: 99.8, res: 42, com: 38, ind: 5 },
+            { id: 18, n: "Rafael Uribe", p: 98400, lat: 4.5600, lng: -74.1000, av: 4.1, e: 2, cob: 95.9, res: 87, com: 8, ind: 2 },
+            { id: 19, n: "Ciudad Bolívar", p: 168400, lat: 4.5200, lng: -74.1500, av: 2.8, e: 1, cob: 89.4, res: 88, com: 6, ind: 3 },
+            { id: 20, n: "Sumapaz", p: 7800, lat: 4.2000, lng: -74.2000, av: 1.4, e: 1, cob: 72.1, res: 62, com: 5, ind: 2 },
+        ];
+
+        /* configuración de estratos socioeconómicos */
+        const STRATO_CFG = [
+            { num: 1, label: "Popular", pct: 8, color: [200, 16, 46], hex: '#C8102E' },
+            { num: 2, label: "Bajo", pct: 28, color: [220, 50, 30], hex: '#DC3220' },
+            { num: 3, label: "Medio-Bajo", pct: 35, color: [235, 100, 20], hex: '#EB6414' },
+            { num: 4, label: "Medio", pct: 15, color: [245, 160, 20], hex: '#F5A014' },
+            { num: 5, label: "Medio-Alto", pct: 8, color: [255, 199, 44], hex: '#FFC72C' },
+            { num: 6, label: "Alto", pct: 6, color: [240, 225, 100], hex: '#F0E164' },
+        ];
+
+        /* rampa de color: rojo → naranja → amarillo */
+        function lerpColor(t) {
+            const paradas = [
+                [80, 10, 20],
+                [160, 20, 30],
+                [200, 16, 46],
+                [230, 60, 20],
+                [250, 130, 20],
+                [255, 199, 44],
+                [255, 235, 120],
+            ];
+            const i = Math.min(Math.floor(t * (paradas.length - 1)), paradas.length - 2);
+            const f = t * (paradas.length - 1) - i;
+            return paradas[i].map((c, j) => Math.round(c + f * (paradas[i + 1][j] - c)));
+        }
+
+        /* ════════════════════════
+           GENERACIÓN DE PUNTOS DENSOS
+        ════════════════════════ */
+        /* generador pseudoaleatorio determinístico */
+        const rng = (() => { let s = 12345; return () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; }; })();
+
+        function genPoints() {
+            const pts = [];
+            LOC.forEach(loc => {
+                /* cantidad de puntos proporcional al número de predios */
+                const n = Math.max(12, Math.floor(loc.p / 4500));
+                for (let i = 0; i < n; i++) {
+                    /* dispersión radial aleatoria alrededor del centroide */
+                    const r = Math.sqrt(rng()) * (0.018 + (loc.p / 300000) * 0.014);
+                    const a = rng() * Math.PI * 2;
+                    /* estrato con variación ±1 respecto al estrato base */
+                    const st = Math.max(1, Math.min(6, loc.e + Math.round(rng() * 2 - 1)));
+                    /* uso del suelo según proporciones de la localidad */
+                    const uso = (() => {
+                        const rv = rng() * 100;
+                        if (rv < loc.res) return 0;
+                        if (rv < loc.res + loc.com) return 1;
+                        if (rv < loc.res + loc.com + loc.ind) return 2;
+                        return 3;
+                    })();
+                    pts.push({
+                        pos: [loc.lng + r * Math.cos(a) * 0.7, loc.lat + r * Math.sin(a)],
+                        e: st,
+                        av: loc.av * (0.55 + rng() * 0.9),
+                        uso,
+                        cob: loc.cob,
+                    });
+                }
+            });
+            return pts;
+        }
+        const PTS = genPoints();
+
+        /* ════════════════════════
+           ESTADOS DE VISTA POR PASO
+           pitch y bearing moderados para no exagerar el 3D
+        ════════════════════════ */
+        const VISTAS = [
+            { longitude: -74.0817, latitude: 4.6250, zoom: 10.2, pitch: 38, bearing: -8 }, // intro
+            { longitude: -74.0817, latitude: 4.6097, zoom: 10.8, pitch: 45, bearing: 8 }, // parque (densidad hex)
+            { longitude: -74.0817, latitude: 4.6300, zoom: 11.0, pitch: 30, bearing: -4 }, // estratos
+            { longitude: -74.0580, latitude: 4.6700, zoom: 11.4, pitch: 48, bearing: 14 }, // avalúos (norte)
+            { longitude: -74.0817, latitude: 4.6200, zoom: 11.0, pitch: 25, bearing: 2 }, // uso del suelo
+            { longitude: -74.1300, latitude: 4.5300, zoom: 10.2, pitch: 45, bearing: -6 }, // cobertura (sur)
+        ];
+
+        /* ════════════════════════
+           CAPAS deck.gl
+        ════════════════════════ */
+        const maxP = Math.max(...LOC.map(l => l.p));
+
+        /* capa hexagonal de densidad predial — elevación moderada */
+        function capaHex() {
+            return new deck.HexagonLayer({
+                id: 'hex', data: PTS,
+                getPosition: d => d.pos,
+                radius: 480,
+                elevationScale: 32,        /* reducido para proporciones naturales */
+                extruded: true,
+                pickable: true,
+                opacity: 0.85,
+                coverage: 0.88,
+                colorRange: [
+                    [60, 8, 18, 200], [120, 14, 30, 210], [190, 16, 44, 220],
+                    [225, 70, 18, 230], [250, 145, 20, 230], [255, 200, 44, 240],
+                ],
+                material: { ambient: .35, diffuse: .6, shininess: 32, specularColor: [255, 255, 255] },
+                transitions: { elevationScale: 600 },
+            });
+        }
+
+        /* capa de puntos coloreados por estrato */
+        function capaEstratos() {
+            return new deck.ScatterplotLayer({
+                id: 'strato', data: PTS,
+                getPosition: d => d.pos,
+                getColor: d => { const s = STRATO_CFG[Math.max(0, Math.min(5, d.e - 1))]; return [...s.color, 210]; },
+                getRadius: 65,
+                radiusUnits: 'meters',
+                pickable: true,
+                opacity: 1,
+            });
+        }
+
+        /* capa de columnas de avalúo — altura proporcional pero contenida */
+        function capaAvaluo() {
+            const maxAv = Math.max(...LOC.map(l => l.av));
+            return new deck.ColumnLayer({
+                id: 'avaluo', data: LOC,
+                getPosition: d => [d.lng, d.lat],
+                getElevation: d => d.av * 420,   /* reducido para torres legibles */
+                getFillColor: d => { const t = d.av / maxAv; return [...lerpColor(t), 220]; },
+                getLineColor: [0, 0, 0, 0],
+                radius: 700,                     /* radio reducido para mayor claridad */
+                diskResolution: 8,               /* más resolución para forma más limpia */
+                extruded: true,
+                pickable: true,
+                opacity: 0.88,
+                material: { ambient: .4, diffuse: .6, shininess: 40, specularColor: [255, 220, 50] },
+                transitions: { getElevation: 800 },
+            });
+        }
+
+        /* colores por uso del suelo */
+        const COLORES_USO = [
+            [200, 16, 46, 210],    /* residencial */
+            [255, 199, 44, 210],   /* comercial   */
+            [80, 160, 255, 200],   /* industrial  */
+            [80, 200, 120, 190],   /* otro        */
+        ];
+
+        /* capa de puntos por uso del suelo */
+        function capaUso() {
+            return new deck.ScatterplotLayer({
+                id: 'uso', data: PTS,
+                getPosition: d => d.pos,
+                getColor: d => COLORES_USO[d.uso] || COLORES_USO[0],
+                getRadius: 60, radiusUnits: 'meters',
+                pickable: true,
+            });
+        }
+
+        /* ════════════════════════
+           CAPA DE COBERTURA CATASTRAL
+           Visualización 3D compuesta:
+           — ColumnLayer: columnas cuya altura = brecha (100 − cobertura),
+             más alta = peor cobertura. Color rojo→verde semántico.
+           — ScatterplotLayer: anillos base con resplandor sutil.
+        ════════════════════════ */
+        function capaCobertura() {
+            /* color semántico: rojo (baja cobertura) → verde (alta cobertura) */
+            function covColor(cob, alpha) {
+                const t = Math.max(0, Math.min(1, (cob - 70) / 30));
+                return [
+                    Math.round(210 * (1 - t) + 30 * t),
+                    Math.round(30 * (1 - t) + 195 * t),
+                    Math.round(50 * (1 - t) + 90 * t),
+                    alpha,
+                ];
+            }
+            return [
+                /* columnas 3D — brecha de cobertura */
+                new deck.ColumnLayer({
+                    id: 'cov-col', data: LOC,
+                    getPosition: d => [d.lng, d.lat],
+                    getElevation: d => (100 - d.cob) * 300,
+                    getFillColor: d => covColor(d.cob, 215),
+                    getLineColor: [0, 0, 0, 0],
+                    radius: 650,
+                    diskResolution: 8,
+                    extruded: true,
+                    pickable: true,
+                    opacity: 0.9,
+                    material: { ambient: .4, diffuse: .65, shininess: 36, specularColor: [180, 255, 200] },
+                    transitions: { getElevation: 800 },
+                }),
+                /* anillos base con resplandor */
+                new deck.ScatterplotLayer({
+                    id: 'cov-ring', data: LOC,
+                    getPosition: d => [d.lng, d.lat],
+                    getColor: d => covColor(d.cob, 50),
+                    getRadius: 900,
+                    radiusUnits: 'meters',
+                    stroked: true,
+                    filled: true,
+                    getLineColor: d => covColor(d.cob, 100),
+                    lineWidthMinPixels: 2,
+                    pickable: false,
+                    autoHighlight: false,
+                }),
+            ];
+        }
+
+        /* ════════════════════════
+           INICIALIZACIÓN DEL MAPA Y DECK
+        ════════════════════════ */
+        /* deck.gl necesita mapboxgl como global, lo asignamos a maplibregl */
+        window.mapboxgl = maplibregl;
+
+        let deckgl;
+        let pasoActual = 0;
+        let graficasIniciadas = false;
+
+        /* estado de vista actual (se actualiza en cada paso y con el mouse) */
+        let estadoVista = { ...VISTAS[0] };
+
+        function initMap() {
+            deckgl = new deck.DeckGL({
+                container: 'map',
+                mapStyle: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+                initialViewState: { ...VISTAS[0], transitionDuration: 0 },
+                /* controlador: pan y rotación habilitados con mouse */
+                controller: {
+                    scrollZoom: false,
+                    doubleClickZoom: false,
+                    dragPan: true,
+                    dragRotate: true,
+                    touchRotate: true,
+                },
+                layers: [],
+                onLoad: () => {
+                    setTimeout(() => {
+                        document.getElementById('loading').classList.add('hide');
+                        setTimeout(() => { document.getElementById('loading').style.display = 'none'; }, 700);
+                    }, 400);
+                },
+                /* tooltip con información de la localidad o densidad */
+                getTooltip: ({ object }) => {
+                    if (!object) return null;
+                    if (object.points) {
+                        return {
+                            html: `<div style="font-family:'Fira Code',monospace;font-size:11px;background:#111;padding:8px 12px;border-left:2px solid #C8102E;color:#EDE8DF">
+          <div style="color:#FFC72C;font-size:9px;letter-spacing:.2em;margin-bottom:4px">DENSIDAD</div>
+          ${object.points.length} predios aprox.</div>`
+                        };
+                    }
+                    if (object.n) {
+                        return {
+                            html: `<div style="font-family:'Fira Code',monospace;font-size:11px;background:#111;padding:10px 14px;border-left:2px solid #C8102E;color:#EDE8DF">
+          <div style="color:#FFC72C;font-size:9px;letter-spacing:.2em;margin-bottom:6px">${object.n.toUpperCase()}</div>
+          <div>Predios: ${object.p.toLocaleString()}</div>
+          <div>Avalúo: $${object.av}M/m²</div>
+          <div>Estrato: ${object.e}</div>
+          <div>Cobertura: ${object.cob}%</div>
+        </div>` };
+                    }
+                    return null;
+                },
+                /* capturar el viewState cuando el usuario mueve el mapa manualmente */
+                onViewStateChange: ({ viewState }) => {
+                    estadoVista = viewState;
+                },
+            });
+        }
+
+        /* ════════════════════════
+           PARALAJE SUAVE CON EL MOUSE
+           el bearing gira levemente según la posición horizontal del cursor
+        ════════════════════════ */
+        function initMouseParalax() {
+            let rafId = null;
+            let bearingObjetivo = estadoVista.bearing || 0;
+            let bearingBase = bearingObjetivo;
+
+            document.addEventListener('mousemove', (e) => {
+                /* solo aplica si el mapa está visible (no en secciones con fondo sólido) */
+                const seccionGraficas = document.getElementById('charts-section');
+                const yGraficas = seccionGraficas.getBoundingClientRect().top;
+                if (yGraficas < window.innerHeight * 0.5) return;
+
+                /* desplazamiento normalizado del cursor: -1 (izquierda) a +1 (derecha) */
+                const nx = (e.clientX / window.innerWidth - 0.5) * 2;
+                /* bearing oscila ±4° alrededor del bearing base del paso actual */
+                bearingObjetivo = bearingBase + nx * 4;
+
+                if (rafId) return;
+                rafId = requestAnimationFrame(() => {
+                    rafId = null;
+                    /* interpolación suave hacia el bearing objetivo */
+                    const bearingActual = estadoVista.bearing || 0;
+                    const nuevoBearing = bearingActual + (bearingObjetivo - bearingActual) * 0.06;
+                    deckgl.setProps({
+                        viewState: {
+                            ...estadoVista,
+                            bearing: nuevoBearing,
+                            transitionDuration: 0,
+                        }
+                    });
+                    estadoVista = { ...estadoVista, bearing: nuevoBearing };
+                });
+            });
+
+            /* exponer función para actualizar el bearing base al cambiar de paso */
+            initMouseParalax.actualizarBase = (bearing) => {
+                bearingBase = bearing;
+                bearingObjetivo = bearing;
+            };
+        }
+
+        /* ════════════════════════
+           CAMBIO DE PASO EN SCROLL
+        ════════════════════════ */
+        const ETIQUETAS_HUD = [
+            ['INICIO', 'Censo Inmobiliario 2025'],
+            ['EL PARQUE', 'Densidad Predial por UPZ'],
+            ['ESTRATOS', 'Distribución Socioeconómica'],
+            ['AVALÚOS', 'Valor Catastral por m²'],
+            ['USO DEL SUELO', 'Tipología de Usos'],
+            ['COBERTURA', 'Alcance Catastral'],
+        ];
+
+        function setPaso(idx) {
+            pasoActual = idx;
+            const vs = VISTAS[idx] || VISTAS[0];
+
+            /* actualizar bearing base del paralaje */
+            if (initMouseParalax.actualizarBase) {
+                initMouseParalax.actualizarBase(vs.bearing);
+            }
+
+            /* volar suavemente a la nueva vista */
+            deckgl.setProps({
+                viewState: {
+                    ...vs,
+                    transitionDuration: 1800,
+                    transitionInterpolator: new deck.FlyToInterpolator({ speed: 1.4 }),
+                },
+                /* cambiar capa según el paso activo */
+                layers: [
+                    idx === 1 ? capaHex() :
+                        idx === 2 ? capaEstratos() :
+                            idx === 3 ? capaAvaluo() :
+                                idx === 4 ? capaUso() :
+                                    idx === 5 ? capaCobertura() :
+                                        []
+                ],
+            });
+
+            /* actualizar estado de vista local */
+            estadoVista = { ...vs };
+
+            /* actualizar HUD superior derecho */
+            const [ch, titulo] = ETIQUETAS_HUD[idx] || ETIQUETAS_HUD[0];
+            document.getElementById('hud-ch').textContent = `0${idx} · ${ch}`;
+            document.getElementById('hud-title').textContent = titulo;
+
+            /* actualizar puntos de navegación */
+            document.querySelectorAll('.ndot').forEach((d, i) => d.classList.toggle('active', i === idx));
+
+            /* mostrar/ocultar paneles */
+            for (let i = 1; i <= 5; i++) {
+                const p = document.getElementById(`panel-${i}`);
+                if (p) p.classList.toggle('visible', i === idx);
+            }
+        }
+
+        /* ════════════════════════
+           SCROLLAMA — detección de pasos
+        ════════════════════════ */
+        function initScrollama() {
+            const scroller = scrollama();
+            scroller.setup({
+                step: '.step',
+                offset: 0.55,
+                debug: false,
+            }).onStepEnter(({ element, index }) => {
+                setPaso(index);
+            });
+        }
+
+        /* ════════════════════════
+           CONSTRUCCIÓN DE PANELES
+        ════════════════════════ */
+        function buildPanels() {
+            /* leyenda de estratos */
+            const sl = document.getElementById('strato-legend');
+            STRATO_CFG.forEach(s => {
+                const d = document.createElement('div');
+                d.className = 'sl-item';
+                d.innerHTML = `<span class="sl-dot" style="background:${s.hex}"></span>
+      <span>Estrato ${s.num} · ${s.label}</span>
+      <span class="sl-pct">${s.pct}%</span>`;
+                sl.appendChild(d);
+            });
+
+            /* barras de avalúo: top 7 localidades */
+            const am = document.getElementById('avaluo-mini');
+            const topAv = [...LOC].sort((a, b) => b.av - a.av).slice(0, 7);
+            const maxAv = topAv[0].av;
+            topAv.forEach(l => {
+                const pct = Math.round(l.av / maxAv * 100);
+                const d = document.createElement('div');
+                d.className = 'av-row';
+                d.innerHTML = `<span class="av-name">${l.n}</span>
+      <div class="av-bar-w"><div class="av-bar-f" style="width:${pct}%;background:${pct > 80 ? '#FFC72C' : '#C8102E'}"></div></div>
+      <span class="av-val">$${l.av}M</span>`;
+                am.appendChild(d);
+            });
+
+            /* pastillas de uso del suelo */
+            const up = document.getElementById('uso-pills');
+            const usoData = [
+                { label: 'Residencial', pct: '83.1%', c: 'var(--rojo)', bg: 'rgba(200,16,46,.15)' },
+                { label: 'Comercial', pct: '12.4%', c: 'var(--amarillo)', bg: 'rgba(255,199,44,.12)' },
+                { label: 'Industrial', pct: '2.8%', c: '#50A0FF', bg: 'rgba(80,160,255,.1)' },
+                { label: 'Dotacional', pct: '0.9%', c: '#80C880', bg: 'rgba(80,200,80,.1)' },
+                { label: 'Otros', pct: '0.8%', c: 'var(--muted)', bg: 'rgba(107,99,85,.1)' },
+            ];
+            usoData.forEach(u => {
+                const s = document.createElement('div');
+                s.className = 'uso-pill';
+                s.style.cssText = `color:${u.c};border-color:${u.c};background:${u.bg}`;
+                s.innerHTML = `${u.label} <span style="opacity:.6">${u.pct}</span>`;
+                up.appendChild(s);
+            });
+
+            /* ranking de cobertura: peor primero */
+            const cl = document.getElementById('cov-list');
+            const sorted = [...LOC].sort((a, b) => a.cob - b.cob).slice(0, 8);
+            sorted.forEach(l => {
+                const color = l.cob > 97 ? '#FFC72C' : l.cob > 93 ? '#E87030' : '#C8102E';
+                const d = document.createElement('div');
+                d.className = 'cov-item';
+                d.innerHTML = `<span class="cov-name">${l.n}</span>
+      <div class="cov-bar-w"><div class="cov-bar-f" style="width:${l.cob}%;background:${color}"></div></div>
+      <span class="cov-pct" style="color:${color}">${l.cob}%</span>`;
+                cl.appendChild(d);
+            });
+        }
+
+        /* ════════════════════════
+           TABLA DE DATOS
+        ════════════════════════ */
+        function buildTable() {
+            const tbody = document.getElementById('table-body');
+            LOC.forEach(l => {
+                const din = l.p > 150000 ? 'hi' : l.p > 70000 ? 'med' : 'lo';
+                const dinL = din === 'hi' ? 'Alto' : din === 'med' ? 'Medio' : 'Bajo';
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+      <td>${String(l.id).padStart(2, '0')}</td>
+      <td>${l.n}</td>
+      <td>${l.p.toLocaleString('es-CO')}</td>
+      <td>${l.res}%</td>
+      <td>${l.com}%</td>
+      <td style="color:var(--amarillo)">$${l.av}M</td>
+      <td style="text-align:center">${l.e}</td>
+      <td style="color:${l.cob > 97 ? '#80c880' : l.cob > 93 ? 'var(--amarillo)' : 'var(--rojo)'}">${l.cob}%</td>
+      <td><span class="tag tag-${din}">${dinL}</span></td>`;
+                tbody.appendChild(tr);
+            });
+        }
+
+        /* ════════════════════════
+           GRÁFICAS Chart.js
+        ════════════════════════ */
+        Chart.defaults.color = '#6B6355';
+        Chart.defaults.font.family = "'Fira Code', monospace";
+        Chart.defaults.font.size = 9;
+        const grilla = { color: 'rgba(255,255,255,.04)', drawBorder: false };
+        const tooltip = {
+            backgroundColor: 'rgba(10,10,10,.96)',
+            borderColor: 'rgba(200,16,46,.4)',
+            borderWidth: 1,
+            titleColor: '#FFC72C',
+            bodyColor: '#EDE8DF',
+            padding: 10,
+            animation: { duration: 150, easing: 'easeOutQuart' },
+            hideDelay: 300,
+        };
+
+        /* interacción global: hover más estable */
+        Chart.defaults.interaction = {
+            mode: 'nearest',
+            intersect: false,
+            axis: 'x',
+        };
+        Chart.defaults.hover = {
+            mode: 'nearest',
+            intersect: false,
+            animationDuration: 200,
+        };
+
+        function initCharts() {
+            if (graficasIniciadas) return;
+            graficasIniciadas = true;
+
+            /* gráfica de barras: predios por localidad */
+            const ctxP = document.getElementById('c-predios').getContext('2d');
+            const gradPredios = ctxP.createLinearGradient(0, 0, 0, 260);
+            gradPredios.addColorStop(0, 'rgba(200,16,46,.9)');
+            gradPredios.addColorStop(1, 'rgba(255,199,44,.6)');
+            new Chart(ctxP, {
+                type: 'bar',
+                data: {
+                    labels: LOC.slice(0, 19).map(l => l.n),
+                    datasets: [{
+                        label: 'Predios',
+                        data: LOC.slice(0, 19).map(l => l.p),
+                        backgroundColor: gradPredios,
+                        borderRadius: 2,
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false }, tooltip: { ...tooltip, callbacks: { label: c => ` ${c.raw.toLocaleString('es-CO')} predios` } } },
+                    scales: {
+                        x: { grid: { ...grilla }, ticks: { maxRotation: 40, minRotation: 30, font: { size: 8 } } },
+                        y: { grid: { ...grilla }, ticks: { callback: v => (v / 1000).toFixed(0) + 'K' } }
+                    }
+                }
+            });
+
+            /* gráfica de líneas: variación de precios 2012–2026 */
+            const ctxT = document.getElementById('c-tendencia').getContext('2d');
+            const g1 = ctxT.createLinearGradient(0, 0, 0, 220); g1.addColorStop(0, 'rgba(200,16,46,.25)'); g1.addColorStop(1, 'rgba(200,16,46,0)');
+            const g2 = ctxT.createLinearGradient(0, 0, 0, 220); g2.addColorStop(0, 'rgba(255,199,44,.2)'); g2.addColorStop(1, 'rgba(255,199,44,0)');
+            new Chart(ctxT, {
+                type: 'line',
+                data: {
+                    labels: ['2012','2013','2014','2015','2016','2017','2018','2019','2020','2021','2022','2023','2024','2025','2026'],
+                    datasets: [
+                        {
+                            label: 'Ventas (%)', data: [5.8, 6.1, 7.4, 5.2, 3.6, 4.8, 5.1, 4.2, 1.8, 8.4, 12.1, 9.6, 6.8, 7.2, 6.9],
+                            borderColor: '#C8102E', backgroundColor: g1, borderWidth: 2.5,
+                            pointRadius: 4, pointBackgroundColor: '#C8102E', pointBorderColor: '#060606', pointBorderWidth: 2,
+                            tension: .4, fill: true
+                        },
+                        {
+                            label: 'Arriendos (%)', data: [3.9, 4.3, 5.1, 4.0, 2.8, 3.5, 3.8, 3.1, 0.4, 6.2, 14.8, 11.2, 8.1, 9.4, 8.7],
+                            borderColor: '#FFC72C', backgroundColor: g2, borderWidth: 2.5,
+                            pointRadius: 4, pointBackgroundColor: '#FFC72C', pointBorderColor: '#060606', pointBorderWidth: 2,
+                            tension: .4, fill: true
+                        },
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: {
+                        legend: { labels: { boxWidth: 10, padding: 14, font: { size: 9 }, color: '#6B6355' } },
+                        tooltip: { ...tooltip, mode: 'index', intersect: false, callbacks: { label: c => ` ${c.dataset.label}: ${c.raw}%` } }
+                    },
+                    scales: {
+                        x: { grid: { ...grilla } },
+                        y: { grid: { ...grilla }, ticks: { callback: v => v + '%' } }
+                    }
+                }
+            });
+
+            /* gráfica dona: distribución por estratos */
+            const ctxE = document.getElementById('c-estratos').getContext('2d');
+            new Chart(ctxE, {
+                type: 'doughnut',
+                data: {
+                    labels: STRATO_CFG.map(s => `Estrato ${s.num} · ${s.label}`),
+                    datasets: [{
+                        data: STRATO_CFG.map(s => s.pct),
+                        backgroundColor: STRATO_CFG.map(s => `rgba(${s.color.join(',')},0.85)`),
+                        borderColor: 'rgba(0,0,0,.15)', borderWidth: 2, hoverOffset: 6
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false, cutout: '58%',
+                    plugins: {
+                        legend: { position: 'right', labels: { boxWidth: 8, padding: 8, font: { size: 8.5 }, color: '#6B6355' } },
+                        tooltip: { ...tooltip, callbacks: { label: c => ` ${c.raw}%` } }
+                    }
+                }
+            });
+
+            /* gráfica horizontal: avalúo todas las localidades */
+            const ctxA = document.getElementById('c-avaluo').getContext('2d');
+            const topAv = [...LOC].sort((a, b) => b.av - a.av);
+            new Chart(ctxA, {
+                type: 'bar',
+                data: {
+                    labels: topAv.map(l => l.n),
+                    datasets: [{
+                        label: '$M por m²',
+                        data: topAv.map(l => l.av),
+                        backgroundColor: topAv.map(l => l.av > 12 ? 'rgba(255,199,44,.8)' : 'rgba(200,16,46,.75)'),
+                        borderRadius: 2,
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false }, tooltip: { ...tooltip, callbacks: { label: c => ` $${c.raw}M/m²` } } },
+                    scales: {
+                        x: { grid: { ...grilla }, ticks: { callback: v => '$' + v + 'M' } },
+                        y: { grid: { display: false }, ticks: { font: { size: 8.5 } } }
+                    }
+                }
+            });
+
+            /* animar las barras superiores de las estadísticas grandes */
+            document.querySelectorAll('.bstat').forEach(el => el.classList.add('visible'));
+        }
+
+        /* ════════════════════════
+           CLICS EN PUNTOS DE NAVEGACIÓN
+        ════════════════════════ */
+        function initNavDots() {
+            document.querySelectorAll('.ndot').forEach(dot => {
+                dot.addEventListener('click', () => {
+                    const s = parseInt(dot.dataset.step);
+                    const pasos = [...document.querySelectorAll('.step')];
+                    if (pasos[s]) pasos[s].scrollIntoView({ behavior: 'smooth' });
+                });
+            });
+        }
+
+        /* ════════════════════════
+           OBSERVER PARA INICIAR GRÁFICAS AL ENTRAR EN PANTALLA
+        ════════════════════════ */
+        function initChartObserver() {
+            /* observer para iniciar gráficas cuando la sección entra en pantalla */
+            const chartObs = new IntersectionObserver(entries => {
+                entries.forEach(e => { if (e.isIntersecting) initCharts(); });
+            }, { threshold: 0.1 });
+            chartObs.observe(document.getElementById('charts-section'));
+
+            /* observer para revelar elementos individuales al hacer scroll */
+            const revealObs = new IntersectionObserver(entries => {
+                entries.forEach(e => {
+                    if (e.isIntersecting) {
+                        e.target.classList.add('revealed');
+                        revealObs.unobserve(e.target);
+                    }
+                });
+            }, { threshold: 0.15 });
+
+            /* seleccionar todos los elementos que deben animarse al scroll */
+            const revealEls = document.querySelectorAll(
+                '.ch-eyebrow, .ch-h2, .chart-card, .bstat'
+            );
+            revealEls.forEach((el, i) => {
+                /* retraso escalonado para efecto cascada */
+                el.style.transitionDelay = `${i * 0.08}s`;
+                revealObs.observe(el);
+            });
+        }
+
+        /* ════════════════════════
+           ARRANQUE DE LA APLICACIÓN
+        ════════════════════════ */
+        document.addEventListener('DOMContentLoaded', () => {
+            initMap();
+            buildPanels();
+            buildTable();
+            initNavDots();
+            initChartObserver();
+            initMouseParalax();
+            /* pequeño retraso para asegurar que el canvas de deck.gl esté listo */
+            setTimeout(initScrollama, 600);
+        });
+    </script>
+</body>
+
+</html>
